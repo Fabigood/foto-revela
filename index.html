@@ -1,0 +1,61 @@
+<!doctype html><html lang="es"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src blob:; base-uri 'none'; form-action 'none'"><meta name="referrer" content="no-referrer">
+<title>Lo que tu foto revela de ti</title>
+<style>body{margin:0 auto;max-width:560px;padding:18px;background:#0a0d14;color:#e8edf7;font:16px system-ui}h1{font-size:28px;margin:8px 0}
+label,button,a.b{display:block;text-align:center;font-weight:600;padding:14px;border-radius:12px;background:#2f6bff;color:#fff;margin:12px 0;border:0;width:100%;box-sizing:border-box;text-decoration:none;font-size:16px}
+img{max-width:100%;max-height:40vh;border-radius:12px;display:block;margin:auto}.d{background:#141a27;border-radius:12px;padding:12px;margin:8px 0;word-break:break-word}
+.d small{color:#8d9ab5;display:block}.d.mal{border:1px solid #ff5470}#f{position:absolute;opacity:0;width:1px;height:1px}label:focus-within{outline:3px solid #ffd45c}</style>
+<h1>¿Qué revela tu foto?</h1>
+<p>La foto se analiza en tu equipo. No se sube a ningún lado.</p>
+<label>Elegir foto (JPG)<input id="f" type="file" accept="image/*"></label>
+<img id="i" alt="Foto elegida" hidden><div id="r"></div>
+<button id="l" hidden>Descargar copia sin estos datos</button>
+<script>
+const $=id=>document.getElementById(id);
+function exif(buf){
+  const d=new DataView(buf);if(d.byteLength<4||d.getUint16(0)!==0xFFD8)return null;
+  let o=2,r={},otros=new Set(),mal=false;
+  while(o+4<=d.byteLength){const m=d.getUint16(o),n=d.getUint16(o+2);
+    if(m===0xFFE1&&o+10<=d.byteLength&&d.getUint32(o+4)===0x45786966){try{const e=tiff(new DataView(buf,o+10,Math.min(n-8,d.byteLength-o-10)));mal=mal||e.mal;r={...r,...e}}catch{mal=true}}
+    else if(m===0xFFE1)otros.add('XMP');else if(m===0xFFED)otros.add('IPTC');else if(m===0xFFEB)otros.add('C2PA/JUMBF');else if(m===0xFFFE)otros.add('comentario');
+    if((m&0xFF00)!==0xFF00||m===0xFFDA)break;o+=2+n}
+  return{...r,mal,otros:[...otros]};
+}
+function tiff(d){
+  const le=d.getUint16(0)===0x4949,u16=o=>d.getUint16(o,le),u32=o=>d.getUint32(o,le),tam={1:1,2:1,3:2,4:4,5:8,7:1,9:4,10:8};
+  let mal=false;function ifd(o){const out={};if(o+2>d.byteLength){mal=true;return out}const n=u16(o);
+    for(let k=0;k<n;k++){if(o+14+k*12>d.byteLength){mal=true;break}const e=o+2+k*12,tag=u16(e),t=u16(e+2),c=u32(e+4),len=(tam[t]||1)*c,p=len>4?u32(e+8):e+8;
+      if(p+len>d.byteLength)continue;
+      if(t===2){let s='';for(let j=0;j<c;j++){const x=d.getUint8(p+j);if(!x)break;s+=String.fromCharCode(x)}out[tag]=s.trim()}
+      else if(t===3)out[tag]=u16(p);else if(t===4)out[tag]=u32(p);
+      else if(t===5){const a=[];for(let j=0;j<c;j++)a.push(u32(p+j*8)/(u32(p+j*8+4)||1));out[tag]=a}
+      else if(t===1)out[tag]=d.getUint8(p)}
+    return out}
+  const a=ifd(u32(4)),x=a[0x8769]?ifd(a[0x8769]):{},g=a[0x8825]?ifd(a[0x8825]):{};
+  const r={marca:a[0x10F],modelo:a[0x110],programa:a[0x131],fecha:x[0x9003],guardada:a[0x132],lente:x[0xA434]};
+  if(g[2]&&g[4]){const dec=(v,ref)=>(v[0]+v[1]/60+v[2]/3600)*(ref==='S'||ref==='W'?-1:1);r.lat=dec(g[2],g[1]);r.lon=dec(g[4],g[3])}
+  r.mal=mal;return r;
+}
+function fila(t,v,mal){const d=document.createElement('div');d.className='d'+(mal?' mal':'');const s=document.createElement('small');s.textContent=t;d.append(s,v);$('r').append(d);return d}
+let img=$('i'),turno=0,url;
+$('f').onchange=async e=>{
+  const f=e.target.files[0];if(!f)return;e.target.value='';const yo=++turno;$('r').textContent='';$('l').hidden=true;img.hidden=true;
+  let m;try{m=exif(await f.arrayBuffer())}catch{m={mal:true}}
+  if(yo!==turno)return;
+  img.onload=()=>{img.hidden=false;$('l').hidden=false};
+  img.onerror=()=>fila('Aviso','El navegador no puede abrir este formato. Usa una foto JPG.');
+  if(url)URL.revokeObjectURL(url);img.src=url=URL.createObjectURL(f);
+  if(m===null)return fila('Aviso','Solo leo datos de fotos JPG. Este archivo es de otro formato, así que no puedo decir qué contiene.');
+  if(m.lat!=null&&isFinite(m.lat)&&isFinite(m.lon)){const c=m.lat.toFixed(5)+', '+m.lon.toFixed(5);const d=fila('Dónde se tomó',c,true);
+    const a=document.createElement('a');a.className='b';a.textContent='Ver en Google Maps (le envía esta ubicación)';a.target='_blank';a.rel='noopener noreferrer';a.href='https://www.google.com/maps?q='+m.lat.toFixed(5)+','+m.lon.toFixed(5);d.append(a)}
+  const cuando=m.fecha||m.guardada;if(cuando)fila(m.fecha?'Cuándo se tomó':'Cuándo se guardó',String(cuando).replace(/^(\d{4}):(\d\d):(\d\d)/,'$3/$2/$1 '),true);
+  const eq=[m.marca,m.modelo].filter(Boolean).join(' ');if(eq)fila('Con qué equipo',eq,true);
+  if(m.lente)fila('Lente',String(m.lente));if(m.programa)fila('Programa o versión',String(m.programa));
+  if(m.otros?.length)fila('Trae más datos ocultos que esta página no descifra',m.otros.join(', '),true);
+  if(m.mal)fila('Aviso','Una parte de los datos no se pudo leer: puede haber más de lo que ves aquí.',true);
+  if(!$('r').children.length)fila('Resultado','No encontré fecha, equipo ni ubicación. Muchas apps los borran al enviar la foto.');
+};
+const falla=()=>fila('Aviso','No se pudo crear la copia: la foto es demasiado grande para este navegador.',true);
+$('l').onclick=()=>{const c=document.createElement('canvas');c.width=img.naturalWidth;c.height=img.naturalHeight;const k=c.getContext('2d');if(!k)return falla();k.fillStyle='#fff';k.fillRect(0,0,c.width,c.height);k.drawImage(img,0,0);
+  c.toBlob(b=>{if(!b)return falla();const a=document.createElement('a');a.href=URL.createObjectURL(b);a.download='foto-limpia.jpg';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),10000);if(!$('nota')){const n=fila('Ojo','La copia no lleva datos ocultos, pero lo que se ve en la imagen (caras, placas, letreros) sigue ahí.');n.id='nota'}},'image/jpeg',.95)};
+</script></html>
